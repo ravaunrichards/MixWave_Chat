@@ -174,7 +174,7 @@ export default function CallPanel({ supabase, userId, peerName, call, onClose }:
               {call.call_type === "video" && <video ref={localVideoRef} className="mw-call-local-video" autoPlay muted playsInline />}
               <div className="mw-call-remote" ref={remoteMediaRef} />
               {!connected && <div className="mw-call-connecting"><span className="mw-call-pulse" />{connecting ? "SECURING CONNECTION…" : "WAITING FOR THE OTHER PERSON…"}</div>}
-              {connected && <div className="mw-call-connected">CONNECTED · END-TO-END TRANSPORT ENCRYPTION</div>}
+              {connected && <div className="mw-call-connected">CONNECTED · ENCRYPTED TRANSPORT</div>}
             </div>
             {error && <p className="mw-call-error" role="alert">{error}</p>}
             <div className="mw-call-actions">
