@@ -2,27 +2,36 @@
 
 ## Product boundary
 
-MixWave Chat is an independently versioned communications module. It is embedded into MixWave but does not own authentication, profile identity or a separate Supabase project.
+MixWave Chat is an independently versioned communications module. It is embedded into MixWave but does not own authentication, profile identity or a separate Supabase project. Chat APIs and UI remain isolated from the MixWave DJ audio engine and performance timing.
 
 ## Existing TIKORA services reused
 
 - Supabase Auth: host supplies the authenticated user ID and Supabase client.
 - `public.dm_messages`: durable direct-message records.
 - `public.profiles`: contact discovery, username and display name.
-- Supabase Realtime publication: direct-message insert/update events.
-- Existing RLS policies: only conversation participants can read messages; sender identity and send permissions are enforced by database policies.
+- Supabase Realtime publication: direct-message, group-message and call-state events.
+- Existing RLS policies: direct/group message visibility and writes are enforced at the database boundary.
+- `public.tikora_calls`: one-to-one call lifecycle.
+- `public.tikora_group_calls` and `public.tikora_group_call_participants`: group-call lifecycle and participant membership.
+- `start_tikora_group_call`, `respond_tikora_group_call`, `end_tikora_group_call`: existing protected group-call RPCs.
+- `livekit-token` Edge Function: server-issued LiveKit credentials; its `groupCallId` path verifies participant membership and accepted status before issuing group-room access.
 
-No database migrations are introduced by this module. It implements one-to-one text messaging and group text conversations using the existing TIKORA schema. Group creation calls the SECURITY DEFINER `public.create_tikora_group_conversation` RPC; group membership and message reads/writes remain controlled by existing RLS policies.
+No database migrations are introduced by this module. Group text conversations reuse the existing TIKORA group-chat schema and protected creation RPC. Group voice/video reuses TIKORA migration 208 and its existing LiveKit token authorization path.
 
 ## Data flow
 
 1. Host passes its authenticated Supabase client and user ID.
 2. Chat reads only messages visible through the current user's RLS policies.
 3. Peer profiles are resolved through the existing profiles table.
-4. New messages are inserted with the current user as sender; database policy checks block and account state.
-5. Realtime changes refresh the conversation list and active thread.
-6. Recipient read timestamps use the existing `read_at` column.
+4. New messages are inserted with the current user as sender; database policy checks enforce sender identity, privacy and account state.
+5. Realtime changes refresh conversation, group-message and call state.
+6. Call initiation/response/termination use protected TIKORA RPCs; the browser requests a short-lived LiveKit token only after the backend verifies membership and call state.
+7. LiveKit carries voice/video media; durable message and membership history remains in PostgreSQL.
+
+## Performance isolation
+
+Communication events, DJ performance timing and media/catalog state are separate domains. Chat delivery, realtime reconnects or call failures must not pause, reset or corrupt local DJ playback. Do not use chat event order or ordinary WebSocket delivery as a beat clock.
 
 ## Future services
 
-Group chat can reuse the existing `dm_group_conversations`, `dm_group_conversation_members` and `dm_group_messages` tables after their creation workflow and authorization RPCs are validated. Voice/video should use the existing LiveKit project and server-issued room tokens. Attachments should use existing private storage policies and signed URLs.
+Attachments should use existing private storage policies and short-lived signed URLs. Communities, moderation, DJ live chat, song requests, multi-DJ collaboration and notification delivery require their own inspected authorization and event contracts before implementation. The integrated module must continue to reuse TIKORA identity and shared infrastructure.
