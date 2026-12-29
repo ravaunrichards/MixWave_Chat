@@ -26,6 +26,7 @@ The `MixWaveChat` component in `src/MixWaveChat.tsx` accepts the host's authenti
 ## Current functionality
 
 - One-to-one text conversations using `public.dm_messages`.
+- Group conversations, membership discovery and group creation using existing TIKORA group tables and the protected creation RPC.
 - Username discovery through `public.profiles`.
 - Supabase Realtime refresh and read receipts.
 - Shared TIKORA sign-in in standalone and integrated contexts.
