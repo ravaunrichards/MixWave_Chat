@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import GroupCallCenter from "./GroupCallCenter";
 import MessageMediaPreview from "./MessageMediaPreview";
+import { CHAT_ATTACHMENT_ACCEPT, buildGroupAttachmentPath, validateChatAttachment } from "./attachment-policy.mjs";
 
 type Group = { id: string; title: string; created_by: string; created_at: string; updated_at: string };
 type GroupMessage = { id: string; conversation_id: string; sender_id: string; body: string; media_path: string | null; created_at: string };
@@ -144,17 +145,9 @@ export default function GroupChatPanel({ supabase, userId }: { supabase: Supabas
     let uploadedPath: string | null = null;
     try {
       if (file) {
-        const allowedTypes = new Set([
-          "image/jpeg", "image/png", "image/webp", "image/gif",
-          "video/mp4", "video/webm",
-          "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a",
-          "audio/aac", "audio/x-aac", "audio/wav", "audio/x-wav", "audio/wave",
-          "audio/ogg", "audio/webm"
-        ]);
-        if (!allowedTypes.has(file.type)) throw new Error("This file type is not supported. Attach an image, video or audio file.");
-        if (file.size > 25 * 1024 * 1024) throw new Error("Attachments must be 25 MB or smaller.");
-        const safeName = file.name.normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "_").slice(-100) || "attachment";
-        uploadedPath = `group-messages/${selectedGroup.id}/${userId}/${crypto.randomUUID()}-${safeName}`;
+        const validationError = validateChatAttachment(file);
+        if (validationError) throw new Error(validationError);
+        uploadedPath = buildGroupAttachmentPath(selectedGroup.id, userId, crypto.randomUUID(), file.name);
         const { error: uploadError } = await supabase.storage.from("tikora-media").upload(uploadedPath, file, {
           contentType: file.type,
           upsert: false
@@ -213,7 +206,7 @@ export default function GroupChatPanel({ supabase, userId }: { supabase: Supabas
         </div>
         {error && <p className="mw-chat-error" role="alert">{error}</p>}
         <form className="mw-chat-compose" onSubmit={event => { event.preventDefault(); void send(); }}>
-          <input ref={fileInput} className="mw-group-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,audio/m4a,audio/aac,audio/x-aac,audio/wav,audio/x-wav,audio/wave,audio/ogg,audio/webm" onChange={event => setSelectedFile(event.target.files?.[0] ?? null)} disabled={!selectedGroup || sending} />
+          <input ref={fileInput} className="mw-group-file-input" type="file" accept={CHAT_ATTACHMENT_ACCEPT} onChange={event => setSelectedFile(event.target.files?.[0] ?? null)} disabled={!selectedGroup || sending} />
           <button type="button" className="mw-group-attach-button" onClick={() => fileInput.current?.click()} disabled={!selectedGroup || sending}>ATTACH</button>
           <input value={draft} onChange={event => setDraft(event.target.value)} maxLength={10000} placeholder={selectedGroup ? "Write to the group…" : "Select a group to message"} disabled={!selectedGroup || sending} />
           {selectedFile && <span className="mw-group-file-name" title={selectedFile.name}>{selectedFile.name}<button type="button" onClick={() => { setSelectedFile(null); if (fileInput.current) fileInput.current.value = ""; }} aria-label="Remove attachment">×</button></span>}
