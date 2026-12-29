@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import GroupCallCenter from "./GroupCallCenter";
 
 type Group = { id: string; title: string; created_by: string; created_at: string; updated_at: string };
-type GroupMessage = { id: string; conversation_id: string; sender_id: string; body: string; created_at: string };
+type GroupMessage = { id: string; conversation_id: string; sender_id: string; body: string; media_path: string | null; created_at: string };
 type Person = { id: string; username: string | null; display_name: string | null };
 const personName = (person: Person) => person.display_name || person.username || "TIKORA member";
 
@@ -19,9 +19,11 @@ export default function GroupChatPanel({ supabase, userId }: { supabase: Supabas
   const [creating, setCreating] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const messageEnd = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const loadGroups = useCallback(async () => {
     const { data: memberships, error: membershipError } = await supabase
@@ -50,7 +52,7 @@ export default function GroupChatPanel({ supabase, userId }: { supabase: Supabas
   const loadMessages = useCallback(async (groupId: string) => {
     const { data, error: queryError } = await supabase
       .from("dm_group_messages")
-      .select("id,conversation_id,sender_id,body,created_at")
+      .select("id,conversation_id,sender_id,body,media_path,created_at")
       .eq("conversation_id", groupId)
       .order("created_at", { ascending: true })
       .limit(300);
@@ -134,19 +136,43 @@ export default function GroupChatPanel({ supabase, userId }: { supabase: Supabas
 
   const send = async () => {
     const body = draft.trim();
-    if (!selectedGroup || !body || body.length > 10000 || sending) return;
+    const file = selectedFile;
+    if (!selectedGroup || (!body && !file) || body.length > 10000 || sending) return;
     setSending(true);
     setError("");
+    let uploadedPath: string | null = null;
     try {
+      if (file) {
+        const allowedTypes = new Set([
+          "image/jpeg", "image/png", "image/webp", "image/gif",
+          "video/mp4", "video/webm",
+          "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a",
+          "audio/aac", "audio/x-aac", "audio/wav", "audio/x-wav", "audio/wave",
+          "audio/ogg", "audio/webm"
+        ]);
+        if (!allowedTypes.has(file.type)) throw new Error("This file type is not supported. Attach an image, video or audio file.");
+        if (file.size > 25 * 1024 * 1024) throw new Error("Attachments must be 25 MB or smaller.");
+        const safeName = file.name.normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "_").slice(-100) || "attachment";
+        uploadedPath = `group-messages/${selectedGroup.id}/${userId}/${crypto.randomUUID()}-${safeName}`;
+        const { error: uploadError } = await supabase.storage.from("tikora-media").upload(uploadedPath, file, {
+          contentType: file.type,
+          upsert: false
+        });
+        if (uploadError) throw uploadError;
+      }
       const { error: sendError } = await supabase.from("dm_group_messages").insert({
         conversation_id: selectedGroup.id,
         sender_id: userId,
-        body
+        body,
+        media_path: uploadedPath
       });
       if (sendError) throw sendError;
       setDraft("");
+      setSelectedFile(null);
+      if (fileInput.current) fileInput.current.value = "";
       await loadMessages(selectedGroup.id);
     } catch (reason) {
+      if (uploadedPath) await supabase.storage.from("tikora-media").remove([uploadedPath]);
       setError(reason instanceof Error ? reason.message : "Group message could not be sent.");
     } finally {
       setSending(false);
@@ -179,17 +205,46 @@ export default function GroupChatPanel({ supabase, userId }: { supabase: Supabas
         <div className="mw-chat-thread-title"><strong>{selectedGroup?.title || "Select or create a group"}</strong><small>GROUP CHAT</small></div>
         <div className="mw-chat-messages">
           {messages.map(message => <article key={message.id} className={message.sender_id === userId ? "mw-chat-message mw-chat-own" : "mw-chat-message"}>
-            <p>{message.body}</p><time>{new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(message.created_at))}{message.sender_id === userId ? " · YOU" : ""}</time>
+            {message.body && <p>{message.body}</p>}{message.media_path && <GroupMediaPreview supabase={supabase} path={message.media_path} />}<time>{new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(message.created_at))}{message.sender_id === userId ? " · YOU" : ""}</time>
           </article>)}
           {messages.length === 0 && <p className="mw-chat-empty">Group messages are visible only to active group members.</p>}
           <div ref={messageEnd} />
         </div>
         {error && <p className="mw-chat-error" role="alert">{error}</p>}
         <form className="mw-chat-compose" onSubmit={event => { event.preventDefault(); void send(); }}>
+          <input ref={fileInput} className="mw-group-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,audio/m4a,audio/aac,audio/x-aac,audio/wav,audio/x-wav,audio/wave,audio/ogg,audio/webm" onChange={event => setSelectedFile(event.target.files?.[0] ?? null)} disabled={!selectedGroup || sending} />
+          <button type="button" className="mw-group-attach-button" onClick={() => fileInput.current?.click()} disabled={!selectedGroup || sending}>ATTACH</button>
           <input value={draft} onChange={event => setDraft(event.target.value)} maxLength={10000} placeholder={selectedGroup ? "Write to the group…" : "Select a group to message"} disabled={!selectedGroup || sending} />
-          <button type="submit" disabled={!selectedGroup || !draft.trim() || sending}>{sending ? "SENDING…" : "SEND"}</button>
+          {selectedFile && <span className="mw-group-file-name" title={selectedFile.name}>{selectedFile.name}<button type="button" onClick={() => { setSelectedFile(null); if (fileInput.current) fileInput.current.value = ""; }} aria-label="Remove attachment">×</button></span>}
+          <button type="submit" disabled={!selectedGroup || (!draft.trim() && !selectedFile) || sending}>{sending ? "SENDING…" : selectedFile ? "SEND FILE" : "SEND"}</button>
         </form>
       </main>
     </div>
   );
+}
+
+
+function GroupMediaPreview({ supabase, path }: { supabase: SupabaseClient; path: string }) {
+  const [media, setMedia] = useState<{ url: string; type: string } | null>(null);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void Promise.all([
+      supabase.storage.from("tikora-media").createSignedUrl(path, 3600),
+      supabase.storage.from("tikora-media").info(path)
+    ]).then(([signed, info]) => {
+      if (signed.error) throw signed.error;
+      const metadata = info.data?.metadata as Record<string, unknown> | undefined;
+      const type = String(metadata?.mimetype ?? metadata?.contentType ?? "");
+      if (active && signed.data?.signedUrl) setMedia({ url: signed.data.signedUrl, type });
+      else if (active) setFailed(true);
+    }).catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [supabase, path]);
+  if (failed) return <p className="mw-group-media-unavailable">Attachment unavailable or access has expired.</p>;
+  if (!media) return <p className="mw-group-media-loading">Loading private attachment…</p>;
+  if (media.type.startsWith("image/")) return <a className="mw-group-media-link" href={media.url} target="_blank" rel="noreferrer"><img className="mw-group-media-image" src={media.url} alt="Group chat attachment" loading="lazy" /></a>;
+  if (media.type.startsWith("video/")) return <video className="mw-group-media-video" src={media.url} controls playsInline preload="metadata" />;
+  if (media.type.startsWith("audio/")) return <audio className="mw-group-media-audio" src={media.url} controls preload="metadata" />;
+  return <a className="mw-group-media-download" href={media.url} target="_blank" rel="noreferrer">OPEN ATTACHMENT</a>;
 }
