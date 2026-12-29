@@ -1,6 +1,6 @@
 # MixWave Chat
 
-MixWave Chat is the standalone communications application and separately versioned chat module for MixWave. It reuses the existing TIKORA Supabase Auth project and messaging tables. It does not create a second identity provider, database or LiveKit project.
+MixWave Chat is the standalone communications application and separately versioned chat module for MixWave. It reuses the existing TIKORA Supabase Auth project, messaging schema and LiveKit infrastructure. It does not create a second identity provider, database or LiveKit project.
 
 ## Standalone development
 
@@ -17,7 +17,7 @@ npm run build
 
 ## Current hosted route
 
-The standalone Chat application is currently served at `https://mixwave-web.onrender.com/chat/` from the MixWave static deployment. A separate Render static-site service could not be created because the connected Hobby workspace is at its 25-service limit; the separate repository remains independently buildable and can be moved to a separate host or service when capacity is available.
+The standalone Chat application is currently served at `https://mixwave-web.onrender.com/chat/` from the MixWave static deployment. A separate Render static-site service has not been provisioned; the repository remains independently buildable and can be hosted separately once its environment values, auth redirect configuration and deployment target are configured.
 
 ## Integrated use
 
@@ -29,8 +29,9 @@ The `MixWaveChat` component in `src/MixWaveChat.tsx` accepts the host's authenti
 - Group conversations, membership discovery and group creation using existing TIKORA group tables and the protected creation RPC.
 - Username discovery through `public.profiles`.
 - Supabase Realtime refresh and read receipts.
-- One-to-one voice and video calls using the existing `tikora_calls` records and authenticated `livekit-token` Edge Function; no new LiveKit project or browser-side server credentials.
+- One-to-one voice and video calls using existing `tikora_calls` records and the authenticated `livekit-token` Edge Function.
+- Group voice/video call UI using existing `tikora_group_calls` and `tikora_group_call_participants` records, protected call RPCs and the existing `livekit-token` Edge Function's `groupCallId` authorization path.
 - Shared TIKORA sign-in in standalone and integrated contexts.
-- Responsive message interface.
+- Responsive message and call interfaces.
 
-Group calls, attachments, communities, moderation, AI features, end-to-end encryption and production abuse tooling are not yet implemented. Direct calls require the existing TIKORA LiveKit Edge Function and provider secrets to remain healthy. See [Roadmap](docs/ROADMAP.md).
+Group-call code has passed CI, but real multi-account/device call flows, microphone/camera permissions, realtime invitation delivery and reconnect behavior still require live smoke tests against the authorized TIKORA environment. Attachments, communities, DJ live chat, moderation, AI features, end-to-end encryption and production abuse tooling remain on the roadmap. See [Roadmap](docs/ROADMAP.md).
