@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import GroupCallCenter from "./GroupCallCenter";
+import MessageMediaPreview from "./MessageMediaPreview";
 
 type Group = { id: string; title: string; created_by: string; created_at: string; updated_at: string };
 type GroupMessage = { id: string; conversation_id: string; sender_id: string; body: string; media_path: string | null; created_at: string };
@@ -205,7 +206,7 @@ export default function GroupChatPanel({ supabase, userId }: { supabase: Supabas
         <div className="mw-chat-thread-title"><strong>{selectedGroup?.title || "Select or create a group"}</strong><small>GROUP CHAT</small></div>
         <div className="mw-chat-messages">
           {messages.map(message => <article key={message.id} className={message.sender_id === userId ? "mw-chat-message mw-chat-own" : "mw-chat-message"}>
-            {message.body && <p>{message.body}</p>}{message.media_path && <GroupMediaPreview supabase={supabase} path={message.media_path} />}<time>{new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(message.created_at))}{message.sender_id === userId ? " · YOU" : ""}</time>
+            {message.body && <p>{message.body}</p>}{message.media_path && <MessageMediaPreview supabase={supabase} path={message.media_path} />}<time>{new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(message.created_at))}{message.sender_id === userId ? " · YOU" : ""}</time>
           </article>)}
           {messages.length === 0 && <p className="mw-chat-empty">Group messages are visible only to active group members.</p>}
           <div ref={messageEnd} />
@@ -223,28 +224,3 @@ export default function GroupChatPanel({ supabase, userId }: { supabase: Supabas
   );
 }
 
-
-function GroupMediaPreview({ supabase, path }: { supabase: SupabaseClient; path: string }) {
-  const [media, setMedia] = useState<{ url: string; type: string } | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    let active = true;
-    void Promise.all([
-      supabase.storage.from("tikora-media").createSignedUrl(path, 3600),
-      supabase.storage.from("tikora-media").info(path)
-    ]).then(([signed, info]) => {
-      if (signed.error) throw signed.error;
-      const metadata = info.data?.metadata as Record<string, unknown> | undefined;
-      const type = String(metadata?.mimetype ?? metadata?.contentType ?? "");
-      if (active && signed.data?.signedUrl) setMedia({ url: signed.data.signedUrl, type });
-      else if (active) setFailed(true);
-    }).catch(() => { if (active) setFailed(true); });
-    return () => { active = false; };
-  }, [supabase, path]);
-  if (failed) return <p className="mw-group-media-unavailable">Attachment unavailable or access has expired.</p>;
-  if (!media) return <p className="mw-group-media-loading">Loading private attachment…</p>;
-  if (media.type.startsWith("image/")) return <a className="mw-group-media-link" href={media.url} target="_blank" rel="noreferrer"><img className="mw-group-media-image" src={media.url} alt="Group chat attachment" loading="lazy" /></a>;
-  if (media.type.startsWith("video/")) return <video className="mw-group-media-video" src={media.url} controls playsInline preload="metadata" />;
-  if (media.type.startsWith("audio/")) return <audio className="mw-group-media-audio" src={media.url} controls preload="metadata" />;
-  return <a className="mw-group-media-download" href={media.url} target="_blank" rel="noreferrer">OPEN ATTACHMENT</a>;
-}
