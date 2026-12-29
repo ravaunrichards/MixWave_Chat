@@ -3,9 +3,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import "./mixwave-chat.css";
 import GroupChatPanel from "./GroupChatPanel";
 import CallPanel from "./CallPanel";
+import MessageMediaPreview from "./MessageMediaPreview";
 
 type Profile = { id: string; username: string | null; display_name: string | null; avatar_url: string | null; avatar_path?: string | null };
-type Message = { id: string; sender_id: string; recipient_id: string; body: string; created_at: string; read_at: string | null };
+type Message = { id: string; sender_id: string; recipient_id: string; body: string; media_path: string | null; media_type: string | null; created_at: string; read_at: string | null };
 type Conversation = { peer: Profile; lastMessage: Message; unread: number };
 type CallRecord = { id: string; caller_id: string; callee_id: string; call_type: "audio" | "video"; status: "ringing" | "accepted" | "declined" | "ended" | "missed"; room_name: string };
 
@@ -29,16 +30,18 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
   const [draft, setDraft] = useState("");
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [error, setError] = useState("");
   const [activeCall, setActiveCall] = useState<CallRecord | null>(null);
   const [activeCallPeerName, setActiveCallPeerName] = useState("TIKORA member");
   const [callBusy, setCallBusy] = useState(false);
   const messageEnd = useRef<HTMLDivElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const loadConversations = useCallback(async () => {
     const { data, error: queryError } = await supabase
       .from("dm_messages")
-      .select("id,sender_id,recipient_id,body,created_at,read_at")
+      .select("id,sender_id,recipient_id,body,media_path,media_type,created_at,read_at")
       .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
       .order("created_at", { ascending: false })
       .limit(150);
@@ -219,19 +222,44 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
 
   const send = async () => {
     const body = draft.trim();
-    if (!selectedPeer || !body || body.length > 2000 || sending) return;
+    const file = selectedFile;
+    if (!selectedPeer || (!body && !file) || body.length > 2000 || sending) return;
     setSending(true);
     setError("");
+    let uploadedPath: string | null = null;
     try {
+      if (file) {
+        const allowedTypes = new Set([
+          "image/jpeg", "image/png", "image/webp", "image/gif",
+          "video/mp4", "video/webm",
+          "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a",
+          "audio/aac", "audio/x-aac", "audio/wav", "audio/x-wav", "audio/wave",
+          "audio/ogg", "audio/webm"
+        ]);
+        if (!allowedTypes.has(file.type)) throw new Error("This file type is not supported. Attach an image, video or audio file.");
+        if (file.size > 25 * 1024 * 1024) throw new Error("Attachments must be 25 MB or smaller.");
+        const safeName = file.name.normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "_").slice(-100) || "attachment";
+        uploadedPath = `messages/${userId}/${crypto.randomUUID()}-${safeName}`;
+        const { error: uploadError } = await supabase.storage.from("tikora-media").upload(uploadedPath, file, {
+          contentType: file.type,
+          upsert: false
+        });
+        if (uploadError) throw uploadError;
+      }
       const { error: sendError } = await supabase.from("dm_messages").insert({
         sender_id: userId,
         recipient_id: selectedPeer.id,
-        body
+        body,
+        media_path: uploadedPath,
+        media_type: file?.type ?? null
       });
       if (sendError) throw sendError;
       setDraft("");
+      setSelectedFile(null);
+      if (fileInput.current) fileInput.current.value = "";
       await loadMessages(selectedPeer.id);
     } catch (reason) {
+      if (uploadedPath) await supabase.storage.from("tikora-media").remove([uploadedPath]);
       setError(reason instanceof Error ? reason.message : "Message could not be sent.");
     } finally {
       setSending(false);
@@ -268,15 +296,18 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
           <div className="mw-chat-thread-title"><div className="mw-chat-thread-identity"><strong>{title}</strong>{selectedPeer?.username && <small>@{selectedPeer.username}</small>}</div><div className="mw-chat-call-actions"><button type="button" disabled={!selectedPeer || callBusy || Boolean(activeCall)} onClick={() => void startCall("audio")}>{callBusy ? "…" : "VOICE"}</button><button type="button" disabled={!selectedPeer || callBusy || Boolean(activeCall)} onClick={() => void startCall("video")}>VIDEO</button></div></div>
           <div className="mw-chat-messages">
             {messages.map(message => <article key={message.id} className={message.sender_id === userId ? "mw-chat-message mw-chat-own" : "mw-chat-message"}>
-              <p>{message.body}</p><time>{timeLabel(message.created_at)}{message.sender_id === userId && message.read_at ? " · READ" : ""}</time>
+              {message.body && <p>{message.body}</p>}{message.media_path && <MessageMediaPreview supabase={supabase} path={message.media_path} />}<time>{timeLabel(message.created_at)}{message.sender_id === userId && message.read_at ? " · READ" : ""}</time>
             </article>)}
             {messages.length === 0 && <p className="mw-chat-empty">Messages are private to the conversation participants.</p>}
             <div ref={messageEnd} />
           </div>
           {error && <p className="mw-chat-error" role="alert">{error}</p>}
           <form className="mw-chat-compose" onSubmit={event => { event.preventDefault(); void send(); }}>
+            <input ref={fileInput} className="mw-group-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,audio/m4a,audio/aac,audio/x-aac,audio/wav,audio/x-wav,audio/wave,audio/ogg,audio/webm" onChange={event => setSelectedFile(event.target.files?.[0] ?? null)} disabled={!selectedPeer || sending} />
+            <button type="button" className="mw-group-attach-button" onClick={() => fileInput.current?.click()} disabled={!selectedPeer || sending}>ATTACH</button>
             <input value={draft} onChange={event => setDraft(event.target.value)} maxLength={2000} placeholder={selectedPeer ? "Write a message…" : "Search for someone to message"} disabled={!selectedPeer || sending} />
-            <button type="submit" disabled={!selectedPeer || !draft.trim() || sending}>{sending ? "SENDING…" : "SEND"}</button>
+            {selectedFile && <span className="mw-group-file-name" title={selectedFile.name}>{selectedFile.name}<button type="button" onClick={() => { setSelectedFile(null); if (fileInput.current) fileInput.current.value = ""; }} aria-label="Remove attachment">×</button></span>}
+            <button type="submit" disabled={!selectedPeer || (!draft.trim() && !selectedFile) || sending}>{sending ? "SENDING…" : selectedFile ? "SEND FILE" : "SEND"}</button>
           </form>
         </main>
       </div> : <GroupChatPanel supabase={supabase} userId={userId} />}
