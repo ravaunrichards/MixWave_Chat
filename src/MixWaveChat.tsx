@@ -2,10 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import "./mixwave-chat.css";
 import GroupChatPanel from "./GroupChatPanel";
+import CallPanel from "./CallPanel";
 
 type Profile = { id: string; username: string | null; display_name: string | null; avatar_url: string | null; avatar_path?: string | null };
 type Message = { id: string; sender_id: string; recipient_id: string; body: string; created_at: string; read_at: string | null };
 type Conversation = { peer: Profile; lastMessage: Message; unread: number };
+type CallRecord = { id: string; caller_id: string; callee_id: string; call_type: "audio" | "video"; status: "ringing" | "accepted" | "declined" | "ended" | "missed"; room_name: string };
 
 type Props = {
   supabase: SupabaseClient;
@@ -28,6 +30,9 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [activeCall, setActiveCall] = useState<CallRecord | null>(null);
+  const [activeCallPeerName, setActiveCallPeerName] = useState("TIKORA member");
+  const [callBusy, setCallBusy] = useState(false);
   const messageEnd = useRef<HTMLDivElement>(null);
 
   const loadConversations = useCallback(async () => {
@@ -68,6 +73,65 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
     setConversations(next);
     setSelectedPeer(current => current ?? next[0]?.peer ?? null);
   }, [supabase, userId]);
+
+  const refreshActiveCall = useCallback(async () => {
+    const { data, error: callError } = await supabase
+      .from("tikora_calls")
+      .select("id,caller_id,callee_id,call_type,status,room_name")
+      .or(`caller_id.eq.${userId},callee_id.eq.${userId}`)
+      .in("status", ["ringing", "accepted"])
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (callError) throw callError;
+    const next = data as CallRecord | null;
+    setActiveCall(next);
+    if (next) {
+      const peerId = next.caller_id === userId ? next.callee_id : next.caller_id;
+      if (selectedPeer?.id === peerId) setActiveCallPeerName(displayName(selectedPeer));
+      else {
+        const { data: profile } = await supabase.from("profiles").select("display_name,username").eq("id", peerId).maybeSingle();
+        setActiveCallPeerName(profile?.display_name || profile?.username || "TIKORA member");
+      }
+    }
+  }, [supabase, userId, selectedPeer]);
+
+  const startCall = async (callType: "audio" | "video") => {
+    if (!selectedPeer || callBusy || activeCall) return;
+    setCallBusy(true);
+    setError("");
+    try {
+      const { data: callId, error: startError } = await supabase.rpc("start_tikora_call", {
+        p_callee_id: selectedPeer.id,
+        p_call_type: callType
+      });
+      if (startError) throw startError;
+      const { data, error: fetchError } = await supabase
+        .from("tikora_calls")
+        .select("id,caller_id,callee_id,call_type,status,room_name")
+        .eq("id", callId)
+        .single();
+      if (fetchError) throw fetchError;
+      setActiveCall(data as CallRecord);
+      setActiveCallPeerName(displayName(selectedPeer));
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not start the call.");
+    } finally {
+      setCallBusy(false);
+    }
+  };
+
+  const closeCall = async () => {
+    if (activeCall) {
+      if (activeCall.status === "ringing" && activeCall.callee_id === userId) {
+        await supabase.rpc("respond_tikora_call", { p_call_id: activeCall.id, p_action: "decline" });
+      } else if (activeCall.status === "ringing" || activeCall.status === "accepted") {
+        await supabase.rpc("end_tikora_call", { p_call_id: activeCall.id });
+      }
+    }
+    setActiveCall(null);
+    await refreshActiveCall().catch(() => undefined);
+  };
 
   const loadMessages = useCallback(async (peerId: string) => {
     const filter = `and(sender_id.eq.${userId},recipient_id.eq.${peerId}),and(sender_id.eq.${peerId},recipient_id.eq.${userId})`;
@@ -110,6 +174,17 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
       void supabase.removeChannel(channel);
     };
   }, [supabase, userId, loadConversations, loadMessages, selectedPeer]);
+
+  useEffect(() => {
+    void refreshActiveCall().catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Could not check active calls."));
+    const channel = supabase
+      .channel(`mixwave-call-inbox-${userId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "tikora_calls" }, () => {
+        void refreshActiveCall().catch(() => undefined);
+      })
+      .subscribe();
+    return () => { void supabase.removeChannel(channel); };
+  }, [supabase, userId, refreshActiveCall]);
 
   useEffect(() => {
     if (!selectedPeer) {
@@ -167,6 +242,7 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
 
   return (
     <section className="mw-chat">
+      {activeCall && <CallPanel supabase={supabase} userId={userId} peerName={activeCallPeerName} call={activeCall} onClose={() => void closeCall()} />}
       <header className="mw-chat-header">
         <div><span className="mw-chat-brand">MIXWAVE / CHAT</span><h2>Messages</h2><p>Signed in as {ownName || "your TIKORA account"}</p></div>
         {onClose && <button className="mw-chat-close" onClick={onClose} aria-label="Close chat">×</button>}
@@ -189,7 +265,7 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
           </button>)}
         </aside>
         <main className="mw-chat-thread">
-          <div className="mw-chat-thread-title"><strong>{title}</strong>{selectedPeer?.username && <small>@{selectedPeer.username}</small>}</div>
+          <div className="mw-chat-thread-title"><div className="mw-chat-thread-identity"><strong>{title}</strong>{selectedPeer?.username && <small>@{selectedPeer.username}</small>}</div><div className="mw-chat-call-actions"><button type="button" disabled={!selectedPeer || callBusy || Boolean(activeCall)} onClick={() => void startCall("audio")}>{callBusy ? "…" : "VOICE"}</button><button type="button" disabled={!selectedPeer || callBusy || Boolean(activeCall)} onClick={() => void startCall("video")}>VIDEO</button></div></div>
           <div className="mw-chat-messages">
             {messages.map(message => <article key={message.id} className={message.sender_id === userId ? "mw-chat-message mw-chat-own" : "mw-chat-message"}>
               <p>{message.body}</p><time>{timeLabel(message.created_at)}{message.sender_id === userId && message.read_at ? " · READ" : ""}</time>
