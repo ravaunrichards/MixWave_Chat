@@ -4,6 +4,7 @@ import "./mixwave-chat.css";
 import GroupChatPanel from "./GroupChatPanel";
 import CallPanel from "./CallPanel";
 import MessageMediaPreview from "./MessageMediaPreview";
+import { CHAT_ATTACHMENT_ACCEPT, buildDirectAttachmentPath, validateChatAttachment } from "./attachment-policy.mjs";
 
 type Profile = { id: string; username: string | null; display_name: string | null; avatar_url: string | null; avatar_path?: string | null };
 type Message = { id: string; sender_id: string; recipient_id: string; body: string; media_path: string | null; media_type: string | null; created_at: string; read_at: string | null };
@@ -229,17 +230,9 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
     let uploadedPath: string | null = null;
     try {
       if (file) {
-        const allowedTypes = new Set([
-          "image/jpeg", "image/png", "image/webp", "image/gif",
-          "video/mp4", "video/webm",
-          "audio/mpeg", "audio/mp3", "audio/mp4", "audio/x-m4a", "audio/m4a",
-          "audio/aac", "audio/x-aac", "audio/wav", "audio/x-wav", "audio/wave",
-          "audio/ogg", "audio/webm"
-        ]);
-        if (!allowedTypes.has(file.type)) throw new Error("This file type is not supported. Attach an image, video or audio file.");
-        if (file.size > 25 * 1024 * 1024) throw new Error("Attachments must be 25 MB or smaller.");
-        const safeName = file.name.normalize("NFKD").replace(/[^A-Za-z0-9._-]+/g, "_").slice(-100) || "attachment";
-        uploadedPath = `messages/${userId}/${crypto.randomUUID()}-${safeName}`;
+        const validationError = validateChatAttachment(file);
+        if (validationError) throw new Error(validationError);
+        uploadedPath = buildDirectAttachmentPath(userId, crypto.randomUUID(), file.name);
         const { error: uploadError } = await supabase.storage.from("tikora-media").upload(uploadedPath, file, {
           contentType: file.type,
           upsert: false
@@ -303,7 +296,7 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
           </div>
           {error && <p className="mw-chat-error" role="alert">{error}</p>}
           <form className="mw-chat-compose" onSubmit={event => { event.preventDefault(); void send(); }}>
-            <input ref={fileInput} className="mw-group-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif,video/mp4,video/webm,audio/mpeg,audio/mp3,audio/mp4,audio/x-m4a,audio/m4a,audio/aac,audio/x-aac,audio/wav,audio/x-wav,audio/wave,audio/ogg,audio/webm" onChange={event => setSelectedFile(event.target.files?.[0] ?? null)} disabled={!selectedPeer || sending} />
+            <input ref={fileInput} className="mw-group-file-input" type="file" accept={CHAT_ATTACHMENT_ACCEPT} onChange={event => setSelectedFile(event.target.files?.[0] ?? null)} disabled={!selectedPeer || sending} />
             <button type="button" className="mw-group-attach-button" onClick={() => fileInput.current?.click()} disabled={!selectedPeer || sending}>ATTACH</button>
             <input value={draft} onChange={event => setDraft(event.target.value)} maxLength={2000} placeholder={selectedPeer ? "Write a message…" : "Search for someone to message"} disabled={!selectedPeer || sending} />
             {selectedFile && <span className="mw-group-file-name" title={selectedFile.name}>{selectedFile.name}<button type="button" onClick={() => { setSelectedFile(null); if (fileInput.current) fileInput.current.value = ""; }} aria-label="Remove attachment">×</button></span>}
