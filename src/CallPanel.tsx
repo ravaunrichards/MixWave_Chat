@@ -61,11 +61,9 @@ export default function CallPanel({ supabase, userId, peerName, call, onClose }:
     setError("");
 
     const attachRemote = (track: RemoteTrack) => {
-      const elements = track.attach();
-      elements.forEach(element => {
-        element.classList.add("mw-call-remote-track");
-        remoteMediaRef.current?.appendChild(element);
-      });
+      const element = track.attach();
+      element.classList.add("mw-call-remote-track");
+      remoteMediaRef.current?.appendChild(element);
     };
     const detachRemote = (track: RemoteTrack) => {
       track.detach().forEach(element => element.remove());
