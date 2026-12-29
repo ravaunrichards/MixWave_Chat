@@ -215,7 +215,7 @@ export default function CallPanel({ supabase, userId, peerName, call, onClose }:
             {error && <p className="mw-call-error" role="alert">{error}</p>}
             <div className="mw-call-actions">
               <button className={muted ? "mw-call-control active" : "mw-call-control"} onClick={() => void toggleMute()} disabled={!mediaReady}>{muted ? "UNMUTE" : "MUTE MIC"}</button>
-              {call.call_type === "video" && <button className={cameraOff ? "mw-call-control active" : "mw-call-control"} onClick={() => void toggleCamera()} disabled={!connected}>{cameraOff ? "CAMERA ON" : "CAMERA OFF"}</button>}
+              {call.call_type === "video" && <button className={cameraOff ? "mw-call-control active" : "mw-call-control"} onClick={() => void toggleCamera()} disabled={!mediaReady}>{cameraOff ? "CAMERA ON" : "CAMERA OFF"}</button>}
               <button className="mw-call-end" onClick={() => void end()}>END CALL</button>
             </div>
           </>
