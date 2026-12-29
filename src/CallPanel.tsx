@@ -23,7 +23,8 @@ type Props = {
 export default function CallPanel({ supabase, userId, peerName, call, onClose }: Props) {
   const [status, setStatus] = useState(call.status);
   const [connecting, setConnecting] = useState(false);
-  const [connected, setConnected] = useState(false);
+  const [mediaReady, setMediaReady] = useState(false);
+  const [peerConnected, setPeerConnected] = useState(false);
   const [muted, setMuted] = useState(false);
   const [cameraOff, setCameraOff] = useState(call.call_type !== "video");
   const [error, setError] = useState("");
@@ -32,6 +33,35 @@ export default function CallPanel({ supabase, userId, peerName, call, onClose }:
   const remoteMediaRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => setStatus(call.status), [call.status]);
+
+  // Audible ringback for the caller and ringtone for the recipient while the
+  // call is unanswered. Background delivery is handled by Web Push/native push.
+  useEffect(() => {
+    if (status !== "ringing" || typeof window === "undefined" || !("AudioContext" in window)) return;
+    const context = new window.AudioContext();
+    const oscillator = context.createOscillator();
+    const gain = context.createGain();
+    oscillator.type = "sine";
+    oscillator.frequency.value = 440;
+    gain.gain.value = 0;
+    oscillator.connect(gain);
+    gain.connect(context.destination);
+    oscillator.start();
+    let phase = 0;
+    const interval = window.setInterval(() => {
+      phase = (phase + 1) % 8;
+      const now = context.currentTime;
+      gain.gain.cancelScheduledValues(now);
+      gain.gain.setValueAtTime(phase === 0 || phase === 1 || phase === 4 ? 0.12 : 0, now);
+    }, 250);
+    void context.resume().catch(() => undefined);
+    return () => {
+      window.clearInterval(interval);
+      gain.gain.setTargetAtTime(0, context.currentTime, 0.03);
+      oscillator.stop();
+      void context.close();
+    };
+  }, [status]);
 
   useEffect(() => {
     const channel = supabase
@@ -71,8 +101,11 @@ export default function CallPanel({ supabase, userId, peerName, call, onClose }:
 
     room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, _publication: RemoteTrackPublication, _participant: RemoteParticipant) => attachRemote(track));
     room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => detachRemote(track));
+    room.on(RoomEvent.ParticipantConnected, () => setPeerConnected(true));
+    room.on(RoomEvent.ParticipantDisconnected, () => setPeerConnected(room.remoteParticipants.size > 0));
     room.on(RoomEvent.Disconnected, () => {
-      setConnected(false);
+      setMediaReady(false);
+      setPeerConnected(false);
       setConnecting(false);
     });
 
@@ -93,11 +126,14 @@ export default function CallPanel({ supabase, userId, peerName, call, onClose }:
           if (publication?.track && localVideoRef.current) publication.track.attach(localVideoRef.current);
           setCameraOff(false);
         }
-        setConnected(true);
+        setMediaReady(true);
+        setPeerConnected(room.remoteParticipants.size > 0);
       } catch (reason) {
         if (!cancelled) {
           setError(reason instanceof Error ? reason.message : "Could not connect the call. Check microphone and camera permissions.");
           roomRef.current = null;
+          setMediaReady(false);
+          setPeerConnected(false);
           await room.disconnect().catch(() => undefined);
         }
       } finally {
@@ -173,13 +209,13 @@ export default function CallPanel({ supabase, userId, peerName, call, onClose }:
             <div className="mw-call-stage">
               {call.call_type === "video" && <video ref={localVideoRef} className="mw-call-local-video" autoPlay muted playsInline />}
               <div className="mw-call-remote" ref={remoteMediaRef} />
-              {!connected && <div className="mw-call-connecting"><span className="mw-call-pulse" />{connecting ? "SECURING CONNECTION…" : "WAITING FOR THE OTHER PERSON…"}</div>}
-              {connected && <div className="mw-call-connected">CONNECTED · ENCRYPTED TRANSPORT</div>}
+              {!peerConnected && <div className="mw-call-connecting"><span className="mw-call-pulse" />{connecting ? "SECURING CONNECTION…" : status === "ringing" && call.caller_id === userId ? "RINGING — WAITING FOR ANSWER…" : "WAITING FOR THE OTHER PERSON…"}</div>}
+              {peerConnected && <div className="mw-call-connected">CONNECTED · ENCRYPTED TRANSPORT</div>}
             </div>
             {error && <p className="mw-call-error" role="alert">{error}</p>}
             <div className="mw-call-actions">
-              <button className={muted ? "mw-call-control active" : "mw-call-control"} onClick={() => void toggleMute()} disabled={!connected}>{muted ? "UNMUTE" : "MUTE MIC"}</button>
-              {call.call_type === "video" && <button className={cameraOff ? "mw-call-control active" : "mw-call-control"} onClick={() => void toggleCamera()} disabled={!connected}>{cameraOff ? "CAMERA ON" : "CAMERA OFF"}</button>}
+              <button className={muted ? "mw-call-control active" : "mw-call-control"} onClick={() => void toggleMute()} disabled={!mediaReady}>{muted ? "UNMUTE" : "MUTE MIC"}</button>
+              {call.call_type === "video" && <button className={cameraOff ? "mw-call-control active" : "mw-call-control"} onClick={() => void toggleCamera()} disabled={!mediaReady}>{cameraOff ? "CAMERA ON" : "CAMERA OFF"}</button>}
               <button className="mw-call-end" onClick={() => void end()}>END CALL</button>
             </div>
           </>
