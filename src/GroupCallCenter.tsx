@@ -68,6 +68,7 @@ export default function GroupCallCenter({
     if (callsError) throw callsError;
     const next = (data ?? [])[0] as GroupCall | undefined;
     setCallId(next?.id ?? null);
+    if (next && participation?.some((row: { call_id: string; status: string }) => row.call_id === next.id && row.status === "invited")) setCallOpen(true);
   }, [supabase, userId]);
 
   useEffect(() => {
