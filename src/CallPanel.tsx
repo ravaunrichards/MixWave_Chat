@@ -102,7 +102,7 @@ export default function CallPanel({ supabase, userId, peerName, call, onClose }:
     room.on(RoomEvent.TrackSubscribed, (track: RemoteTrack, _publication: RemoteTrackPublication, _participant: RemoteParticipant) => attachRemote(track));
     room.on(RoomEvent.TrackUnsubscribed, (track: RemoteTrack) => detachRemote(track));
     room.on(RoomEvent.ParticipantConnected, () => setPeerConnected(true));
-    room.on(RoomEvent.ParticipantDisconnected, () => setPeerConnected(room.remoteParticipants.size > 1));
+    room.on(RoomEvent.ParticipantDisconnected, () => setPeerConnected(room.remoteParticipants.size > 0));
     room.on(RoomEvent.Disconnected, () => {
       setMediaReady(false);
       setPeerConnected(false);
