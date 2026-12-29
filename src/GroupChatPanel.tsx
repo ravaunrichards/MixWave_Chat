@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import GroupCallCenter from "./GroupCallCenter";
 
 type Group = { id: string; title: string; created_by: string; created_at: string; updated_at: string };
 type GroupMessage = { id: string; conversation_id: string; sender_id: string; body: string; created_at: string };
@@ -174,6 +175,7 @@ export default function GroupChatPanel({ supabase, userId }: { supabase: Supabas
         </button>)}
       </aside>
       <main className="mw-chat-thread">
+        <GroupCallCenter supabase={supabase} userId={userId} groupId={selectedGroup?.id ?? null} groupTitle={selectedGroup?.title ?? "Group call"} />
         <div className="mw-chat-thread-title"><strong>{selectedGroup?.title || "Select or create a group"}</strong><small>GROUP CHAT</small></div>
         <div className="mw-chat-messages">
           {messages.map(message => <article key={message.id} className={message.sender_id === userId ? "mw-chat-message mw-chat-own" : "mw-chat-message"}>
