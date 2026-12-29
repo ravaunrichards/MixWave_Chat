@@ -12,7 +12,7 @@ MixWave Chat is an independently versioned communications module. It is embedded
 - Supabase Realtime publication: direct-message insert/update events.
 - Existing RLS policies: only conversation participants can read messages; sender identity and send permissions are enforced by database policies.
 
-No database migrations are introduced by this first module. The component currently implements one-to-one text messaging only.
+No database migrations are introduced by this module. It implements one-to-one text messaging and group text conversations using the existing TIKORA schema. Group creation calls the SECURITY DEFINER `public.create_tikora_group_conversation` RPC; group membership and message reads/writes remain controlled by existing RLS policies.
 
 ## Data flow
 
