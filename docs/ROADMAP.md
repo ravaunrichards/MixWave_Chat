@@ -1,17 +1,24 @@
 # MixWave Chat roadmap
 
-## Implemented
+## Implemented in source (automated CI passed; live verification pending where noted)
+
 - [x] Separate Chat repository and reusable React component.
 - [x] Reuse authenticated TIKORA Supabase client and existing profiles/messages tables.
 - [x] One-to-one text messages, realtime refresh and read receipts.
 - [x] RLS-backed message access and send authorization.
+- [x] Group conversations and membership management using existing group-chat tables and protected creation RPC.
+- [x] One-to-one voice/video calling using existing TIKORA call records and the authenticated LiveKit token function.
+- [x] Group voice/video call UI using existing TIKORA group-call tables, protected RPCs and the existing LiveKit token function.
 
 ## Remaining
-- [x] Group conversations and membership management using existing group-chat tables and protected creation RPC.
+
+- [ ] Live multi-account/device group-call smoke tests, microphone/camera permission tests, reconnect tests and failure recovery.
 - [ ] Conversation search, pinned chats, reactions, threads and edit/delete controls.
 - [ ] Private attachments, media previews and voice messages.
-- [ ] Voice/video rooms and screen sharing using existing LiveKit.
+- [ ] Screen sharing, device selection, group-room quality/reconnection controls and call history.
 - [ ] DJ live chat, song requests and multi-DJ collaboration.
 - [ ] Communities, channels, roles, moderation and reporting.
 - [ ] Notifications, presence, blocking UX and privacy controls.
-- [ ] Accessibility, load, reconnection and security integration tests.
+- [ ] AI features, accessibility, load testing and broader security integration tests.
+- [ ] Production abuse tooling, admin console and entitlement integration.
+- [ ] End-to-end encryption only after a vetted end-to-end protocol and key-management design is implemented; encrypted transport alone is not E2EE.
