@@ -1,0 +1,193 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+
+type Group = { id: string; title: string; created_by: string; created_at: string; updated_at: string };
+type GroupMessage = { id: string; conversation_id: string; sender_id: string; body: string; created_at: string };
+type Person = { id: string; username: string | null; display_name: string | null };
+const personName = (person: Person) => person.display_name || person.username || "TIKORA member";
+
+export default function GroupChatPanel({ supabase, userId }: { supabase: SupabaseClient; userId: string }) {
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [selectedGroup, setSelectedGroup] = useState<Group | null>(null);
+  const [messages, setMessages] = useState<GroupMessage[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState("");
+  const [searchResults, setSearchResults] = useState<Person[]>([]);
+  const [groupTitle, setGroupTitle] = useState("");
+  const [memberIds, setMemberIds] = useState<string[]>([]);
+  const [creating, setCreating] = useState(false);
+  const [draft, setDraft] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const [showCreate, setShowCreate] = useState(false);
+  const messageEnd = useRef<HTMLDivElement>(null);
+
+  const loadGroups = useCallback(async () => {
+    const { data: memberships, error: membershipError } = await supabase
+      .from("dm_group_conversation_members")
+      .select("conversation_id")
+      .eq("user_id", userId)
+      .is("left_at", null);
+    if (membershipError) throw membershipError;
+    const ids = (memberships ?? []).map((row: { conversation_id: string }) => row.conversation_id);
+    if (!ids.length) {
+      setGroups([]);
+      setSelectedGroup(null);
+      return;
+    }
+    const { data, error: groupError } = await supabase
+      .from("dm_group_conversations")
+      .select("id,title,created_by,created_at,updated_at")
+      .in("id", ids)
+      .order("updated_at", { ascending: false });
+    if (groupError) throw groupError;
+    const next = (data ?? []) as Group[];
+    setGroups(next);
+    setSelectedGroup(current => current ?? next[0] ?? null);
+  }, [supabase, userId]);
+
+  const loadMessages = useCallback(async (groupId: string) => {
+    const { data, error: queryError } = await supabase
+      .from("dm_group_messages")
+      .select("id,conversation_id,sender_id,body,created_at")
+      .eq("conversation_id", groupId)
+      .order("created_at", { ascending: true })
+      .limit(300);
+    if (queryError) throw queryError;
+    setMessages((data ?? []) as GroupMessage[]);
+  }, [supabase]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    void loadGroups()
+      .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load groups."); })
+      .finally(() => { if (active) setLoading(false); });
+    const channel = supabase
+      .channel(`mixwave-group-chat-${userId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "dm_group_messages" }, payload => {
+        const row = payload.new as Partial<GroupMessage>;
+        if (row.conversation_id && row.conversation_id === selectedGroup?.id) {
+          void loadMessages(row.conversation_id).catch(() => undefined);
+        }
+      })
+      .subscribe();
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
+  }, [supabase, userId, loadGroups, loadMessages, selectedGroup?.id]);
+
+  useEffect(() => {
+    if (!selectedGroup) { setMessages([]); return; }
+    void loadMessages(selectedGroup.id).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Could not load group messages."));
+  }, [selectedGroup?.id, loadMessages]);
+
+  useEffect(() => { messageEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" }); }, [messages]);
+
+  const searchPeople = async () => {
+    const term = search.trim().replace(/[,%()]/g, " ");
+    if (term.length < 2) { setSearchResults([]); return; }
+    const { data, error: queryError } = await supabase
+      .from("profiles")
+      .select("id,username,display_name")
+      .neq("id", userId)
+      .ilike("username", `%${term}%`)
+      .limit(20);
+    if (queryError) { setError(queryError.message); return; }
+    setSearchResults((data ?? []) as Person[]);
+  };
+
+  const toggleMember = (id: string) => setMemberIds(current => current.includes(id) ? current.filter(value => value !== id) : [...current, id]);
+
+  const createGroup = async () => {
+    const title = groupTitle.trim();
+    if (!title || !memberIds.length || creating) return;
+    setCreating(true);
+    setError("");
+    try {
+      const { data, error: rpcError } = await supabase.rpc("create_tikora_group_conversation", {
+        p_title: title,
+        p_member_ids: memberIds
+      });
+      if (rpcError) throw rpcError;
+      await loadGroups();
+      const { data: created, error: fetchError } = await supabase
+        .from("dm_group_conversations")
+        .select("id,title,created_by,created_at,updated_at")
+        .eq("id", data)
+        .single();
+      if (fetchError) throw fetchError;
+      setSelectedGroup(created as Group);
+      setGroupTitle("");
+      setMemberIds([]);
+      setSearch("");
+      setSearchResults([]);
+      setShowCreate(false);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Group could not be created.");
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const send = async () => {
+    const body = draft.trim();
+    if (!selectedGroup || !body || body.length > 10000 || sending) return;
+    setSending(true);
+    setError("");
+    try {
+      const { error: sendError } = await supabase.from("dm_group_messages").insert({
+        conversation_id: selectedGroup.id,
+        sender_id: userId,
+        body
+      });
+      if (sendError) throw sendError;
+      setDraft("");
+      await loadMessages(selectedGroup.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Group message could not be sent.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="mw-group-chat-layout">
+      <aside className="mw-group-sidebar">
+        <button className="mw-group-create-toggle" onClick={() => setShowCreate(current => !current)}>{showCreate ? "CLOSE GROUP FORM" : "+ NEW GROUP"}</button>
+        {showCreate && <section className="mw-group-create">
+          <input value={groupTitle} onChange={event => setGroupTitle(event.target.value)} maxLength={80} placeholder="Group name" aria-label="Group name" />
+          <form onSubmit={event => { event.preventDefault(); void searchPeople(); }}>
+            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Find members by username" aria-label="Search group members" />
+            <button type="submit">FIND</button>
+          </form>
+          {searchResults.map(person => <button className="mw-group-search-result" key={person.id} onClick={() => toggleMember(person.id)}>{memberIds.includes(person.id) ? "✓ " : "+ "}{personName(person)} <small>@{person.username || "member"}</small></button>)}
+          {memberIds.length > 0 && <p className="mw-group-selected-count">{memberIds.length} member{memberIds.length === 1 ? "" : "s"} selected</p>}
+          <button className="mw-group-create-submit" disabled={!groupTitle.trim() || !memberIds.length || creating} onClick={() => void createGroup()}>{creating ? "CREATING…" : "CREATE GROUP"}</button>
+        </section>}
+        <div className="mw-chat-list-label">YOUR GROUPS</div>
+        {loading && <p className="mw-chat-empty">Loading groups…</p>}
+        {!loading && groups.length === 0 && <p className="mw-chat-empty">No groups yet. Create a group and invite TIKORA members.</p>}
+        {groups.map(group => <button key={group.id} className={selectedGroup?.id === group.id ? "mw-chat-person mw-chat-selected" : "mw-chat-person"} onClick={() => setSelectedGroup(group)}>
+          <span className="mw-chat-avatar">#</span><span className="mw-chat-person-copy"><strong>{group.title}</strong><small>Group conversation</small></span>
+        </button>)}
+      </aside>
+      <main className="mw-chat-thread">
+        <div className="mw-chat-thread-title"><strong>{selectedGroup?.title || "Select or create a group"}</strong><small>GROUP CHAT</small></div>
+        <div className="mw-chat-messages">
+          {messages.map(message => <article key={message.id} className={message.sender_id === userId ? "mw-chat-message mw-chat-own" : "mw-chat-message"}>
+            <p>{message.body}</p><time>{new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(message.created_at))}{message.sender_id === userId ? " · YOU" : ""}</time>
+          </article>)}
+          {messages.length === 0 && <p className="mw-chat-empty">Group messages are visible only to active group members.</p>}
+          <div ref={messageEnd} />
+        </div>
+        {error && <p className="mw-chat-error" role="alert">{error}</p>}
+        <form className="mw-chat-compose" onSubmit={event => { event.preventDefault(); void send(); }}>
+          <input value={draft} onChange={event => setDraft(event.target.value)} maxLength={10000} placeholder={selectedGroup ? "Write to the group…" : "Select a group to message"} disabled={!selectedGroup || sending} />
+          <button type="submit" disabled={!selectedGroup || !draft.trim() || sending}>{sending ? "SENDING…" : "SEND"}</button>
+        </form>
+      </main>
+    </div>
+  );
+}
