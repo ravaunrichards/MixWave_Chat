@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import "./mixwave-chat.css";
+import GroupChatPanel from "./GroupChatPanel";
 
 type Profile = { id: string; username: string | null; display_name: string | null; avatar_url: string | null; avatar_path?: string | null };
 type Message = { id: string; sender_id: string; recipient_id: string; body: string; created_at: string; read_at: string | null };
@@ -17,6 +18,7 @@ const displayName = (profile: Profile) => profile.display_name || profile.userna
 const timeLabel = (value: string) => new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 
 export default function MixWaveChat({ supabase, userId, displayName: ownName, onClose }: Props) {
+  const [view, setView] = useState<"DIRECT" | "GROUPS">("DIRECT");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [selectedPeer, setSelectedPeer] = useState<Profile | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
@@ -169,7 +171,8 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
         <div><span className="mw-chat-brand">MIXWAVE / CHAT</span><h2>Messages</h2><p>Signed in as {ownName || "your TIKORA account"}</p></div>
         {onClose && <button className="mw-chat-close" onClick={onClose} aria-label="Close chat">×</button>}
       </header>
-      <div className="mw-chat-layout">
+      <nav className="mw-chat-mode"><button className={view === "DIRECT" ? "mw-chat-mode-active" : ""} onClick={() => setView("DIRECT")}>DIRECT MESSAGES</button><button className={view === "GROUPS" ? "mw-chat-mode-active" : ""} onClick={() => setView("GROUPS")}>GROUPS</button></nav>
+      {view === "DIRECT" ? <div className="mw-chat-layout">
         <aside className="mw-chat-sidebar">
           <form className="mw-chat-search" onSubmit={event => { event.preventDefault(); void searchPeople(); }}>
             <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Find a TIKORA username" aria-label="Search users" />
@@ -200,7 +203,7 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
             <button type="submit" disabled={!selectedPeer || !draft.trim() || sending}>{sending ? "SENDING…" : "SEND"}</button>
           </form>
         </main>
-      </div>
+      </div> : <GroupChatPanel supabase={supabase} userId={userId} />}
     </section>
   );
 }
