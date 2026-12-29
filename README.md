@@ -1,22 +1,30 @@
 # MixWave Chat
 
-MixWave Chat is a separate communications module for the MixWave DJ platform. It reuses the authenticated TIKORA Supabase client and existing TIKORA messaging tables; it does not create a second auth provider, Supabase project, or messaging database.
+MixWave Chat is the standalone communications application and separately versioned chat module for MixWave. It reuses the existing TIKORA Supabase Auth project and messaging tables. It does not create a second identity provider, database or LiveKit project.
 
-## Current module
+## Standalone development
 
-- Authenticated one-to-one direct messaging using `public.dm_messages`.
-- Contact discovery from active, unblocked `public.profiles` rows.
-- Realtime updates through the existing Supabase Realtime publication.
-- Read receipts using the existing `read_at` column.
-- Text-only message composition with the existing 2,000-character database limit.
+Requirements: Node.js 20.19+ or 22.12+, npm.
 
-The component is designed to be embedded in MixWave and receives the existing Supabase client and authenticated user ID from its host. It does not request credentials or create a new session.
+```sh
+npm install
+cp .env.example .env
+# Set VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY from the existing TIKORA project.
+npm run dev
+npm run check
+npm run build
+```
 
-## Development contract
+## Integrated use
 
-- React and `@supabase/supabase-js` are peer dependencies supplied by the host.
-- RLS remains the authorization boundary. Never bypass it with a service-role key.
-- Message bodies are rendered as text; no HTML is injected.
-- Attachments, group chat, voice/video, communities, moderation UI and E2EE are not claimed complete.
+The `MixWaveChat` component in `src/MixWaveChat.tsx` accepts the host's authenticated Supabase client and user ID. MixWave imports this repository as a nested Git submodule; TIKORA passes its existing client and session to MixWave. No second sign-in is required inside the integrated feature.
 
-See [Architecture](docs/ARCHITECTURE.md), [Security](docs/SECURITY.md) and [Roadmap](docs/ROADMAP.md).
+## Current functionality
+
+- One-to-one text conversations using `public.dm_messages`.
+- Username discovery through `public.profiles`.
+- Supabase Realtime refresh and read receipts.
+- Shared TIKORA sign-in in standalone and integrated contexts.
+- Responsive message interface.
+
+Group messaging, attachments, voice/video, communities, moderation, AI features, end-to-end encryption and production abuse tooling are not yet implemented. See [Roadmap](docs/ROADMAP.md).
