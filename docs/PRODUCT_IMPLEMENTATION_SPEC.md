@@ -44,7 +44,7 @@ The README describes working group messaging and one-to-one audio/video calling.
 
 ### Known remaining work
 
-At minimum, inspect and verify: group call support; attachment upload/download and private media policies; communities/channels/roles; DJ live chat; song requests; multi-DJ collaboration; reactions/threads/edit/delete/pinning/search; notification delivery; presence and privacy controls; moderation/reporting; AI/transcription/translation; premium gifts/stickers; administrator tooling; accessibility; load/reconnection/security tests; and full host integration verification.
+Group voice/video call UI is now implemented against TIKORA's existing group-call schema, protected RPCs and authenticated `livekit-token` groupCallId path; live multi-account/device, permission, invitation and reconnect smoke tests remain pending. Other incomplete areas include attachment upload/download and private media policies; communities/channels/roles; DJ live chat; song requests; multi-DJ collaboration; reactions/threads/edit/delete/pinning/search; notification delivery; presence and privacy controls; moderation/reporting; AI/transcription/translation; premium gifts/stickers; administrator tooling; accessibility; load/reconnection/security tests; and full host integration verification.
 
 These are backlog candidates, not claims that the systems exist.
 
