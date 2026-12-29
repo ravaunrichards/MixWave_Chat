@@ -140,7 +140,7 @@ export default function MixWaveChat({ supabase, userId, displayName: ownName, on
     const filter = `and(sender_id.eq.${userId},recipient_id.eq.${peerId}),and(sender_id.eq.${peerId},recipient_id.eq.${userId})`;
     const { data, error: queryError } = await supabase
       .from("dm_messages")
-      .select("id,sender_id,recipient_id,body,created_at,read_at")
+      .select("id,sender_id,recipient_id,body,media_path,media_type,created_at,read_at")
       .or(filter)
       .order("created_at", { ascending: true })
       .limit(300);
