@@ -13,6 +13,7 @@
 
 ## Remaining
 
+- [x] Automated unit tests for attachment MIME types, the 25 MB client boundary and sender/member-scoped object paths.
 - [ ] Live attachment upload/download tests with two authorized accounts; validate signed URL expiry, membership revocation and blocked-account behavior.
 - [ ] Live multi-account/device group-call smoke tests, microphone/camera permission tests, reconnect tests and failure recovery.
 - [ ] Server-enforced per-attachment size limits: current UI caps files at 25 MB, while the shared TIKORA media bucket has a larger global limit and existing storage policies do not impose a separate Chat-specific cap.
