@@ -15,6 +15,10 @@ npm run check
 npm run build
 ```
 
+## Current hosted route
+
+The standalone Chat application is currently served at `https://mixwave-web.onrender.com/chat/` from the MixWave static deployment. A separate Render static-site service could not be created because the connected Hobby workspace is at its 25-service limit; the separate repository remains independently buildable and can be moved to a separate host or service when capacity is available.
+
 ## Integrated use
 
 The `MixWaveChat` component in `src/MixWaveChat.tsx` accepts the host's authenticated Supabase client and user ID. MixWave imports this repository as a nested Git submodule; TIKORA passes its existing client and session to MixWave. No second sign-in is required inside the integrated feature.
