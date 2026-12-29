@@ -1,0 +1,206 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import "./mixwave-chat.css";
+
+type Profile = { id: string; username: string | null; display_name: string | null; avatar_url: string | null; avatar_path?: string | null };
+type Message = { id: string; sender_id: string; recipient_id: string; body: string; created_at: string; read_at: string | null };
+type Conversation = { peer: Profile; lastMessage: Message; unread: number };
+
+type Props = {
+  supabase: SupabaseClient;
+  userId: string;
+  displayName?: string;
+  onClose?: () => void;
+};
+
+const displayName = (profile: Profile) => profile.display_name || profile.username || "TIKORA member";
+const timeLabel = (value: string) => new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
+
+export default function MixWaveChat({ supabase, userId, displayName: ownName, onClose }: Props) {
+  const [conversations, setConversations] = useState<Conversation[]>([]);
+  const [selectedPeer, setSelectedPeer] = useState<Profile | null>(null);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [search, setSearch] = useState("");
+  const [searchResults, setSearchResults] = useState<Profile[]>([]);
+  const [draft, setDraft] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const messageEnd = useRef<HTMLDivElement>(null);
+
+  const loadConversations = useCallback(async () => {
+    const { data, error: queryError } = await supabase
+      .from("dm_messages")
+      .select("id,sender_id,recipient_id,body,created_at,read_at")
+      .or(`sender_id.eq.${userId},recipient_id.eq.${userId}`)
+      .order("created_at", { ascending: false })
+      .limit(150);
+    if (queryError) throw queryError;
+    const rows = (data ?? []) as Message[];
+    const latestByPeer = new Map<string, { message: Message; unread: number }>();
+    for (const message of rows) {
+      const peerId = message.sender_id === userId ? message.recipient_id : message.sender_id;
+      const current = latestByPeer.get(peerId);
+      if (!current) latestByPeer.set(peerId, { message, unread: message.recipient_id === userId && !message.read_at ? 1 : 0 });
+      else if (message.recipient_id === userId && !message.read_at) current.unread += 1;
+    }
+    const peerIds = [...latestByPeer.keys()];
+    if (!peerIds.length) {
+      setConversations([]);
+      return;
+    }
+    const { data: profiles, error: profileError } = await supabase
+      .from("profiles")
+      .select("id,username,display_name,avatar_url,avatar_path")
+      .in("id", peerIds);
+    if (profileError) throw profileError;
+    const profileMap = new Map((profiles ?? []).map((profile: Profile) => [profile.id, profile]));
+    const next = peerIds
+      .map(id => {
+        const profile = profileMap.get(id);
+        const last = latestByPeer.get(id);
+        return profile && last ? { peer: profile, lastMessage: last.message, unread: last.unread } : null;
+      })
+      .filter((item): item is Conversation => Boolean(item))
+      .sort((left, right) => right.lastMessage.created_at.localeCompare(left.lastMessage.created_at));
+    setConversations(next);
+    setSelectedPeer(current => current ?? next[0]?.peer ?? null);
+  }, [supabase, userId]);
+
+  const loadMessages = useCallback(async (peerId: string) => {
+    const filter = `and(sender_id.eq.${userId},recipient_id.eq.${peerId}),and(sender_id.eq.${peerId},recipient_id.eq.${userId})`;
+    const { data, error: queryError } = await supabase
+      .from("dm_messages")
+      .select("id,sender_id,recipient_id,body,created_at,read_at")
+      .or(filter)
+      .order("created_at", { ascending: true })
+      .limit(300);
+    if (queryError) throw queryError;
+    setMessages((data ?? []) as Message[]);
+    const { error: readError } = await supabase
+      .from("dm_messages")
+      .update({ read_at: new Date().toISOString() })
+      .eq("sender_id", peerId)
+      .eq("recipient_id", userId)
+      .is("read_at", null);
+    if (readError) throw readError;
+    await loadConversations();
+  }, [supabase, userId, loadConversations]);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    void loadConversations()
+      .catch((reason: unknown) => { if (active) setError(reason instanceof Error ? reason.message : "Could not load conversations."); })
+      .finally(() => { if (active) setLoading(false); });
+    const channel = supabase
+      .channel(`mixwave-chat-${userId}`)
+      .on("postgres_changes", { event: "*", schema: "public", table: "dm_messages" }, payload => {
+        const row = payload.new as Partial<Message>;
+        if (row.sender_id === userId || row.recipient_id === userId) {
+          void loadConversations().catch(() => undefined);
+          if (selectedPeer) void loadMessages(selectedPeer.id).catch(() => undefined);
+        }
+      })
+      .subscribe();
+    return () => {
+      active = false;
+      void supabase.removeChannel(channel);
+    };
+  }, [supabase, userId, loadConversations, loadMessages, selectedPeer]);
+
+  useEffect(() => {
+    if (!selectedPeer) {
+      setMessages([]);
+      return;
+    }
+    void loadMessages(selectedPeer.id).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : "Could not load messages."));
+  }, [selectedPeer?.id, loadMessages]);
+
+  useEffect(() => {
+    messageEnd.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages]);
+
+  const searchPeople = async () => {
+    const term = search.trim().replace(/[,%()]/g, " ");
+    if (term.length < 2) {
+      setSearchResults([]);
+      return;
+    }
+    const { data, error: queryError } = await supabase
+      .from("profiles")
+      .select("id,username,display_name,avatar_url,avatar_path")
+      .neq("id", userId)
+      .ilike("username", `%${term}%`)
+      .limit(20);
+    if (queryError) {
+      setError(queryError.message);
+      return;
+    }
+    setSearchResults((data ?? []) as Profile[]);
+  };
+
+  const send = async () => {
+    const body = draft.trim();
+    if (!selectedPeer || !body || body.length > 2000 || sending) return;
+    setSending(true);
+    setError("");
+    try {
+      const { error: sendError } = await supabase.from("dm_messages").insert({
+        sender_id: userId,
+        recipient_id: selectedPeer.id,
+        body
+      });
+      if (sendError) throw sendError;
+      setDraft("");
+      await loadMessages(selectedPeer.id);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Message could not be sent.");
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const title = useMemo(() => selectedPeer ? displayName(selectedPeer) : "Start a conversation", [selectedPeer]);
+
+  return (
+    <section className="mw-chat">
+      <header className="mw-chat-header">
+        <div><span className="mw-chat-brand">MIXWAVE / CHAT</span><h2>Messages</h2><p>Signed in as {ownName || "your TIKORA account"}</p></div>
+        {onClose && <button className="mw-chat-close" onClick={onClose} aria-label="Close chat">×</button>}
+      </header>
+      <div className="mw-chat-layout">
+        <aside className="mw-chat-sidebar">
+          <form className="mw-chat-search" onSubmit={event => { event.preventDefault(); void searchPeople(); }}>
+            <input value={search} onChange={event => setSearch(event.target.value)} placeholder="Find a TIKORA username" aria-label="Search users" />
+            <button type="submit">SEARCH</button>
+          </form>
+          {searchResults.length > 0 && <div className="mw-chat-results">{searchResults.map(profile => <button key={profile.id} onClick={() => { setSelectedPeer(profile); setSearchResults([]); setSearch(""); }}>{displayName(profile)} <small>@{profile.username || "member"}</small></button>)}</div>}
+          <div className="mw-chat-list-label">CONVERSATIONS</div>
+          {loading && <p className="mw-chat-empty">Loading conversations…</p>}
+          {!loading && conversations.length === 0 && searchResults.length === 0 && <p className="mw-chat-empty">No messages yet. Search for a username to start a conversation.</p>}
+          {conversations.map(conversation => <button key={conversation.peer.id} className={selectedPeer?.id === conversation.peer.id ? "mw-chat-person mw-chat-selected" : "mw-chat-person"} onClick={() => setSelectedPeer(conversation.peer)}>
+            <span className="mw-chat-avatar">{(displayName(conversation.peer).trim()[0] || "T").toUpperCase()}</span>
+            <span className="mw-chat-person-copy"><strong>{displayName(conversation.peer)}</strong><small>{conversation.lastMessage.body || "Attachment"}</small></span>
+            {conversation.unread > 0 && <i>{conversation.unread}</i>}
+          </button>)}
+        </aside>
+        <main className="mw-chat-thread">
+          <div className="mw-chat-thread-title"><strong>{title}</strong>{selectedPeer?.username && <small>@{selectedPeer.username}</small>}</div>
+          <div className="mw-chat-messages">
+            {messages.map(message => <article key={message.id} className={message.sender_id === userId ? "mw-chat-message mw-chat-own" : "mw-chat-message"}>
+              <p>{message.body}</p><time>{timeLabel(message.created_at)}{message.sender_id === userId && message.read_at ? " · READ" : ""}</time>
+            </article>)}
+            {messages.length === 0 && <p className="mw-chat-empty">Messages are private to the conversation participants.</p>}
+            <div ref={messageEnd} />
+          </div>
+          {error && <p className="mw-chat-error" role="alert">{error}</p>}
+          <form className="mw-chat-compose" onSubmit={event => { event.preventDefault(); void send(); }}>
+            <input value={draft} onChange={event => setDraft(event.target.value)} maxLength={2000} placeholder={selectedPeer ? "Write a message…" : "Search for someone to message"} disabled={!selectedPeer || sending} />
+            <button type="submit" disabled={!selectedPeer || !draft.trim() || sending}>{sending ? "SENDING…" : "SEND"}</button>
+          </form>
+        </main>
+      </div>
+    </section>
+  );
+}
