@@ -29,7 +29,8 @@ The `MixWaveChat` component in `src/MixWaveChat.tsx` accepts the host's authenti
 - Group conversations, membership discovery and group creation using existing TIKORA group tables and the protected creation RPC.
 - Username discovery through `public.profiles`.
 - Supabase Realtime refresh and read receipts.
+- One-to-one voice and video calls using the existing `tikora_calls` records and authenticated `livekit-token` Edge Function; no new LiveKit project or browser-side server credentials.
 - Shared TIKORA sign-in in standalone and integrated contexts.
 - Responsive message interface.
 
-Group messaging, attachments, voice/video, communities, moderation, AI features, end-to-end encryption and production abuse tooling are not yet implemented. See [Roadmap](docs/ROADMAP.md).
+Group calls, attachments, communities, moderation, AI features, end-to-end encryption and production abuse tooling are not yet implemented. Direct calls require the existing TIKORA LiveKit Edge Function and provider secrets to remain healthy. See [Roadmap](docs/ROADMAP.md).
