@@ -1,0 +1,39 @@
+{
+  "standard": "TIKORA REAL-WORLD FUNCTIONALITY, DEVICE RESOURCE INTEGRATION & ZERO-DEAD-FEATURE STANDARD",
+  "schemaVersion": 1,
+  "policyUrl": "https://github.com/ravaunrichards/Tikora/blob/main/docs/TIKORA_REAL_WORLD_FUNCTIONALITY_STANDARD.md",
+  "adoptionDocument": "docs/TIKORA_REAL_WORLD_FUNCTIONALITY_STANDARD_ADOPTION.md",
+  "evidenceCategories": [
+    "ui-navigation-interaction",
+    "backend-api-database",
+    "authentication-authorization",
+    "real-data-persistence",
+    "device-resource-permissions",
+    "realtime-communication",
+    "android-browser-compatibility",
+    "failure-recovery",
+    "end-to-end-user-acceptance"
+  ],
+  "workspaces": [
+    {
+      "id": "mixwave-chat",
+      "name": "MixWave Chat",
+      "repositoryScope": "ravaunrichards/MixWave_Chat",
+      "acceptanceScope": "Standalone chat application and MixWave chat module: authenticated conversations, message persistence, attachments, real-time delivery, presence, moderation and reconnect/recovery. Reuse the existing TIKORA Supabase Auth, messaging schema and LiveKit infrastructure; do not create duplicate identity or service projects.",
+      "status": "audit-required",
+      "requiredEvidence": [
+        "ui-navigation-interaction",
+        "backend-api-database",
+        "authentication-authorization",
+        "real-data-persistence",
+        "device-resource-permissions",
+        "realtime-communication",
+        "android-browser-compatibility",
+        "failure-recovery",
+        "end-to-end-user-acceptance"
+      ],
+      "evidence": {},
+      "auditNotes": "Not yet audited; no completion claim."
+    }
+  ]
+}
